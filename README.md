@@ -18,13 +18,13 @@
 在安装有 DSH 的环境中执行（将 `<profile>` 换成目标 profile 名）：
 
 ```powershell
-dsh plugin --profile <profile> add github:<your-username>/dsh-omni-agent
+dsh plugin --profile <profile> add github:edgbong439-ship-it/dsh-omni-agent
 ```
 
 ### 方式 B：本地克隆 / 本地目录安装
 
 ```powershell
-git clone https://github.com/<your-username>/dsh-omni-agent.git
+git clone https://github.com/edgbong439-ship-it/dsh-omni-agent.git
 cd dsh-omni-agent
 npm install
 npm run build

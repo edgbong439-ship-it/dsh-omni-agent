@@ -11,6 +11,14 @@
     "automation"
   ],
   "license": "MIT",
+  "homepage": "https://github.com/edgbong439-ship-it/dsh-omni-agent#readme",
+  "bugs": {
+    "url": "https://github.com/edgbong439-ship-it/dsh-omni-agent/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/edgbong439-ship-it/dsh-omni-agent.git"
+  },
   "type": "module",
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
