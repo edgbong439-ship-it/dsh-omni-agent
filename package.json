@@ -48,7 +48,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "prepare": "npm run build",
+    "prepare": "node -e \"import('node:fs').then(async fs=>{if(!fs.existsSync('lib/index.js')){const {execSync}=await import('node:child_process');execSync('npm run build',{stdio:'inherit'})}})\"",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",

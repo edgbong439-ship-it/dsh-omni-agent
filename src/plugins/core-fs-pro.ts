@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto'
 // Import the library entry directly: pdf-parse 1.1.1's package root runs a
 // debug-only fixture read whenever a bundler makes `module.parent` falsy.
 import pdfParse from 'pdf-parse/lib/pdf-parse.js'
-import type { ContextLike, ToolDefinitionLike } from '../shared/tool.js'
+import type { ContextLike, ToolDefinitionLike, ToolExecutionLike } from '../shared/tool.js'
 import { attachTools, makeTool, objectSchema } from '../shared/tool.js'
 import { assertSafeForWrite, assertWithinRoots } from '../shared/path-guard.js'
 import { spillIfNeeded } from '../shared/output-spill.js'
@@ -789,6 +789,7 @@ export interface FsProToolDeps {
   spillDir: string
   maxToolOutputBytes: number
   maxToolOutputLines: number
+  resolveRoots?: (exec?: ToolExecutionLike) => { workspaceRoot: string; allowedRoots: string[] }
 }
 
 function fsDepsFromRuntime(runtime: RuntimeLike): FsProToolDeps {
@@ -798,6 +799,11 @@ function fsDepsFromRuntime(runtime: RuntimeLike): FsProToolDeps {
     spillDir: path.join(runtime.config.dataDir, 'spill'),
     maxToolOutputBytes: runtime.config.maxToolOutputBytes,
     maxToolOutputLines: runtime.config.maxToolOutputLines,
+    resolveRoots: (exec) => runtime.adapter.resolveToolRoots(
+      exec,
+      runtime.config.workspaceRoot,
+      runtime.config.allowedRoots,
+    ),
   }
 }
 
@@ -824,11 +830,14 @@ export function createFsProTools(deps: FsProToolDeps): ToolDefinitionLike[] {
       },
       dryRun: { type: 'boolean' },
     }, ['edits']),
-    execute: async (args) => await applyEdits(args.edits, {
-      workspaceRoot: deps.workspaceRoot,
-      allowedRoots: deps.allowedRoots,
-      dryRun: args.dryRun === true,
-    }),
+    execute: async (args, exec) => {
+      const roots = deps.resolveRoots?.(exec) ?? deps
+      return await applyEdits(args.edits, {
+        workspaceRoot: roots.workspaceRoot,
+        allowedRoots: roots.allowedRoots,
+        dryRun: args.dryRun === true,
+      })
+    },
   })
 
   const outlineTool = makeTool({
@@ -837,8 +846,9 @@ export function createFsProTools(deps: FsProToolDeps): ToolDefinitionLike[] {
     parameters: objectSchema({
       paths: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'string', minLength: 1 } },
     }, ['paths']),
-    execute: async (args) => {
-      const files = await outlinePaths(args.paths, { workspaceRoot: deps.workspaceRoot, allowedRoots: deps.allowedRoots })
+    execute: async (args, exec) => {
+      const roots = deps.resolveRoots?.(exec) ?? deps
+      const files = await outlinePaths(args.paths, { workspaceRoot: roots.workspaceRoot, allowedRoots: roots.allowedRoots })
       const payload = { spilled: false, files }
       const raw = JSON.stringify(payload, null, 2)
       const spill = await spillIfNeeded(raw, { tmpDir: deps.spillDir, maxBytes: deps.maxToolOutputBytes, maxLines: deps.maxToolOutputLines })
@@ -864,10 +874,11 @@ export function createFsProTools(deps: FsProToolDeps): ToolDefinitionLike[] {
       maxChars: { type: 'integer', minimum: 100, maximum: 200000 },
       includePreview: { type: 'boolean' },
     }, ['path']),
-    execute: async (args) => {
+    execute: async (args, exec) => {
+      const roots = deps.resolveRoots?.(exec) ?? deps
       const info = await readMediaInfo(args.path, {
-        workspaceRoot: deps.workspaceRoot,
-        allowedRoots: deps.allowedRoots,
+        workspaceRoot: roots.workspaceRoot,
+        allowedRoots: roots.allowedRoots,
         pageStart: args.pageStart,
         pageEnd: args.pageEnd,
         maxChars: args.maxChars,

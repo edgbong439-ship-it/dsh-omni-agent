@@ -182,7 +182,10 @@ describe('ScheduleManager', () => {
     await waitFor(() => bus.recent('schedule.trigger').length >= 1, 3000)
     expect(manager.get('cron-two')?.status).toBe('active')
     expect(manager.get('cron-two')?.triggerCount).toBe(1)
-    await waitFor(() => manager.get('cron-two')?.status === 'completed', 3000)
+    await waitFor(
+      () => manager.get('cron-two')?.status === 'completed' && bus.recent('schedule.trigger').length === 2,
+      3000,
+    )
     const record = manager.get('cron-two')!
     expect(record.triggerCount).toBe(2)
     expect(record.nextRunAt).toBeNull()

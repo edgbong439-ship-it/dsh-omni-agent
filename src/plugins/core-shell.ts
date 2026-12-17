@@ -80,6 +80,8 @@ export interface ShellManagerOptions {
 
 export interface RunOptions {
   cwd?: string
+  defaultCwd?: string
+  extraAllowedRoots?: string[]
   env?: Record<string, string>
   waitMsBeforeAsync?: number
   timeoutMs?: number
@@ -170,9 +172,13 @@ export class CommandManager {
     }
   }
 
-  private resolveCwd(cwd?: string): string {
-    const candidate = cwd ? (path.isAbsolute(cwd) ? cwd : path.resolve(this.workspaceRoot, cwd)) : this.workspaceRoot
-    const real = assertWithinRoots(candidate, this.allowedRoots)
+  private resolveCwd(cwd?: string, defaultCwd?: string, extraAllowedRoots?: string[]): string {
+    const baseWorkspace = defaultCwd ? path.resolve(defaultCwd) : this.workspaceRoot
+    const roots = extraAllowedRoots && extraAllowedRoots.length > 0
+      ? [...new Set([...this.allowedRoots, ...extraAllowedRoots.map((r) => path.resolve(r))])]
+      : this.allowedRoots
+    const candidate = cwd ? (path.isAbsolute(cwd) ? cwd : path.resolve(baseWorkspace, cwd)) : baseWorkspace
+    const real = assertWithinRoots(candidate, roots)
     let stat: fs.Stats
     try { stat = fs.statSync(real) } catch { throw new Error(`Working directory does not exist: ${candidate}`) }
     if (!stat.isDirectory()) throw new Error(`Working directory is not a directory: ${candidate}`)
@@ -249,7 +255,7 @@ export class CommandManager {
   private startTask(command: string, options: RunOptions): TaskRecord {
     if (this.disposed) throw new Error('CommandManager has been disposed')
     if (typeof command !== 'string' || command.trim() === '') throw new Error('command must be a non-empty string')
-    const cwd = this.resolveCwd(options.cwd)
+    const cwd = this.resolveCwd(options.cwd, options.defaultCwd, options.extraAllowedRoots)
     const id = `task-${Date.now().toString(36)}-${(++this.counter).toString(36)}`
     const { executable, args, detached } = this.buildInvocation(command)
     const child = spawn(executable, args, {
@@ -458,6 +464,11 @@ export class CommandManager {
 
   getTask(taskId: string): TaskRecord | undefined { return this.tasks.get(taskId) }
 
+  sessionCwdOf(exec?: ToolExecutionLike): string | undefined {
+    const adapter = this.options.runtime?.adapter
+    return typeof adapter?.resolveSessionCwd === 'function' ? adapter.resolveSessionCwd(exec) : undefined
+  }
+
   /** Kill outstanding child trees and release manager state. */
   async dispose(): Promise<void> {
     if (this.disposed) return
@@ -507,12 +518,16 @@ export function createShellTools(manager: CommandManager): ToolDefinitionLike[] 
       waitMsBeforeAsync: { type: 'integer', minimum: 500, maximum: 30000, description: 'How long to wait before returning a background task ID. Default 8000.' },
       env: { type: 'object', additionalProperties: { type: 'string' }, description: 'Extra environment variables.' },
     }, ['command']),
-    execute: async (args, exec) => await manager.run(args.command, {
-      cwd: args.cwd,
-      waitMsBeforeAsync: args.waitMsBeforeAsync,
-      env: args.env,
-      sessionId: sessionIdOf(exec),
-    }),
+    execute: async (args, exec) => {
+      const sessionCwd = manager.sessionCwdOf(exec)
+      return await manager.run(args.command, {
+        cwd: args.cwd,
+        ...(sessionCwd ? { defaultCwd: sessionCwd, extraAllowedRoots: [sessionCwd] } : {}),
+        waitMsBeforeAsync: args.waitMsBeforeAsync,
+        env: args.env,
+        sessionId: sessionIdOf(exec),
+      })
+    },
   })
   const manageTool = makeTool({
     name: 'manage_task',

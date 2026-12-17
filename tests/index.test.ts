@@ -14,12 +14,10 @@ import {
   makeTempDir,
 } from './helpers.js'
 
-const DEFAULT_TOOLS = [
+const CORE_TOOLS = [
   'agent_send_message',
   'apply_edits',
   'cancel_schedule',
-  'ego_run',
-  'ego_skill',
   'list_schedules',
   'manage_task',
   'memory_log',
@@ -35,7 +33,9 @@ const DEFAULT_TOOLS = [
   'skill_read',
   'worktree_cleanup',
   'worktree_create',
-].sort()
+]
+
+const EGO_TOOLS = ['ego_run', 'ego_skill']
 
 const PLAYWRIGHT_TOOLS = [
   'browser_act',
@@ -44,6 +44,9 @@ const PLAYWRIGHT_TOOLS = [
   'browser_screenshot',
   'browser_snapshot',
 ]
+
+const DEFAULT_EGO_TOOLS = [...CORE_TOOLS, ...EGO_TOOLS].sort()
+const DEFAULT_PLAYWRIGHT_TOOLS = [...CORE_TOOLS, ...PLAYWRIGHT_TOOLS].sort()
 
 const tempDirs: string[] = []
 
@@ -58,15 +61,15 @@ afterEach(async () => {
 })
 
 describe('resolveConfig', () => {
-  it('fills documented defaults relative to cwd', () => {
+  it('fills documented defaults and auto-selects browser backend based on ego availability', () => {
     const dir = path.resolve('/tmp/omni-defaults')
-    const config = resolveConfig({}, { cwd: dir })
-    expect(config.workspaceRoot).toBe(dir)
-    expect(config.dataDir).toBe(path.join(dir, '.dsh-omni'))
-    expect(config.allowedRoots).toEqual([dir])
-    expect(config.maxToolOutputBytes).toBe(8192)
-    expect(config.maxToolOutputLines).toBe(200)
-    expect(config.features).toEqual({
+    const withEgo = resolveConfig({}, { cwd: dir, egoAvailable: true, env: {} })
+    expect(withEgo.workspaceRoot).toBe(dir)
+    expect(withEgo.dataDir).toBe(path.join(dir, '.dsh-omni'))
+    expect(withEgo.allowedRoots).toEqual([dir])
+    expect(withEgo.maxToolOutputBytes).toBe(8192)
+    expect(withEgo.maxToolOutputLines).toBe(200)
+    expect(withEgo.features).toEqual({
       shell: true,
       fsPro: true,
       browser: false,
@@ -76,7 +79,7 @@ describe('resolveConfig', () => {
       guardrails: true,
       orchestrator: true,
     })
-    expect(config.shell).toMatchObject({
+    expect(withEgo.shell).toMatchObject({
       defaultWaitMs: 8000,
       minWaitMs: 500,
       maxWaitMs: 30000,
@@ -85,14 +88,25 @@ describe('resolveConfig', () => {
       persistDroppedOutput: false,
       extraSafePatterns: [],
     })
-    expect(config.browser).toMatchObject({ headless: true, idleTimeoutMs: 600000, maxPages: 5 })
-    expect(config.browser.executablePath).toBeUndefined()
-    expect(config.egoBrowser).toMatchObject({
+    expect(withEgo.browser).toMatchObject({ headless: true, idleTimeoutMs: 600000, maxPages: 5 })
+    expect(withEgo.browser.executablePath).toBeUndefined()
+    expect(withEgo.egoBrowser).toMatchObject({
       executable: 'ego-browser',
       defaultTimeoutMs: 60000,
       maxTimeoutMs: 300000,
     })
-    expect(config.skills).toEqual({})
+    expect(withEgo.skills).toEqual({})
+
+    const withoutEgo = resolveConfig({}, { cwd: dir, egoAvailable: false, env: {} })
+    expect(withoutEgo.features.egoBrowser).toBe(false)
+    expect(withoutEgo.features.browser).toBe(true)
+
+    const envRoots = resolveConfig({}, {
+      cwd: dir,
+      egoAvailable: false,
+      env: { OMNI_ALLOWED_ROOTS: ['extra-a', path.resolve('/tmp/extra-b')].join(path.delimiter) },
+    })
+    expect(envRoots.allowedRoots).toEqual([dir, path.join(dir, 'extra-a'), path.resolve('/tmp/extra-b')])
   })
 
   it('normalizes overrides, clamps invalid numeric values, and merges feature flags', () => {
@@ -108,7 +122,7 @@ describe('resolveConfig', () => {
       browser: { headless: false, idleTimeoutMs: 10, maxPages: 0, executablePath: '  ', userDataDir: 'profile' },
       egoBrowser: { executable: 'C:/tools/ego.exe', defaultTimeoutMs: 500, maxTimeoutMs: 2000, scriptsDir: 'ego-scripts' },
       skills: { dirs: ['  ', 'custom/skills'] },
-    }, { cwd: dir })
+    }, { cwd: dir, env: {} })
     expect(config.workspaceRoot).toBe(path.join(dir, 'project'))
     expect(config.dataDir).toBe(path.resolve(dir, 'project', '../shared-data'))
     expect(config.allowedRoots).toEqual([path.join(dir, 'project', 'src')])
@@ -140,7 +154,7 @@ describe('resolveConfig', () => {
 })
 
 describe('meta plugin apply / runtime', () => {
-  it('registers all 20 default tools (ego-browser enabled) once, exposes omniAgent service, and works end-to-end', async () => {
+  it('registers detected default tools once, exposes omniAgent service, and works end-to-end', async () => {
     const dir = await workspace()
     const ctx = createMockContext()
     const cleanup = await apply(ctx, { workspaceRoot: dir })
@@ -149,7 +163,8 @@ describe('meta plugin apply / runtime', () => {
 
     expect(ctx.get('omniAgent')).toBe(runtime)
     expect(runtime.config.workspaceRoot).toBe(dir)
-    expect([...ctx.tools.registered.keys()].sort()).toEqual(DEFAULT_TOOLS)
+    const expectedTools = runtime.config.features.egoBrowser ? DEFAULT_EGO_TOOLS : DEFAULT_PLAYWRIGHT_TOOLS
+    expect([...ctx.tools.registered.keys()].sort()).toEqual(expectedTools)
     expect(ctx.tools.guardCalls).toBe(1)
 
     const log = await ctx.tools.registered.get('memory_log')!.execute({
@@ -170,8 +185,8 @@ describe('meta plugin apply / runtime', () => {
     expect(shell.output).toContain('META_SHELL_OK')
 
     expect(runtime.shell).toBeDefined()
-    expect(runtime.browserManager).toBeUndefined()
-    expect(runtime.egoBrowserManager).toBeDefined()
+    expect(Boolean(runtime.browserManager)).toBe(runtime.config.features.browser)
+    expect(Boolean(runtime.egoBrowserManager)).toBe(runtime.config.features.egoBrowser)
     expect(runtime.schedulerManager).toBeDefined()
     expect(runtime.skillsManager).toBeDefined()
     expect(runtime.memoryStore).toBeDefined()
@@ -190,7 +205,7 @@ describe('meta plugin apply / runtime', () => {
       features: { browser: true, egoBrowser: true },
       shell: { extraSafePatterns: ['^node\\s+-e\\b'] },
     })
-    expect([...ctx.tools.registered.keys()].sort()).toEqual([...DEFAULT_TOOLS, ...PLAYWRIGHT_TOOLS].sort())
+    expect([...ctx.tools.registered.keys()].sort()).toEqual([...DEFAULT_EGO_TOOLS, ...PLAYWRIGHT_TOOLS].sort())
     expect(runtime.browserManager).toBeDefined()
     expect(runtime.egoBrowserManager).toBeDefined()
     const res = await ctx.tools.registered.get('run_silent_command')!.execute({

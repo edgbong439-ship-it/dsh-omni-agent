@@ -13,17 +13,19 @@
         # Default: <workspaceRoot>/.dsh-omni
         dataDir: .dsh-omni
         # Optional extra roots allowed for read/write tools.
-        # Desktop tip: add your main project root (e.g. '/path/to/your/workspace') so desktop sessions can access it.
+        # DSH session directories from `workingDirectory` are allowed automatically;
+        # set `allowedRoots` (or OMNI_ALLOWED_ROOTS) only if you also access files outside the active session.
         # allowedRoots:
         #   - !!js process.cwd()
-        #   - '/path/to/your/workspace'
+        #   - '/path/to/extra/workspace'
         maxToolOutputBytes: 8192
         maxToolOutputLines: 200
         features:
           shell: true
           fsPro: true
-          browser: false
-          egoBrowser: true
+          # Omit `browser` / `egoBrowser` to auto-detect at startup (ego-browser if installed, else Playwright):
+          # browser: false
+          # egoBrowser: true
           scheduler: true
           skills: true
           guardrails: true

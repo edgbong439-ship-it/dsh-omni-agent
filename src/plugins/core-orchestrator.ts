@@ -348,6 +348,8 @@ export interface ParallelRunnerOptions {
   maxConcurrency?: number
   defaultTimeoutMs?: number
   failureSliceChars?: number
+  defaultCwd?: string
+  extraAllowedRoots?: string[]
 }
 
 function tailSlice(text: string, maxChars: number): string {
@@ -394,6 +396,8 @@ export async function runParallelTasks(
           : defaultTimeoutMs
         const result: ShellRunResult = await shell.runToCompletion(task.command, {
           cwd: task.cwd,
+          ...(options.defaultCwd ? { defaultCwd: options.defaultCwd } : {}),
+          ...(options.extraAllowedRoots ? { extraAllowedRoots: options.extraAllowedRoots } : {}),
           env: task.env,
           timeoutMs,
         })
@@ -559,10 +563,14 @@ export function createOrchestratorTools(options: CreateOrchestratorToolsOptions)
         }, ['command']),
       },
     }, ['tasks']),
-    execute: async (args: { concurrency?: number; tasks: ParallelTaskInput[] }) => {
+    execute: async (args: { concurrency?: number; tasks: ParallelTaskInput[] }, exec) => {
+      const sessionCwd = typeof runtime?.adapter?.resolveSessionCwd === 'function'
+        ? runtime.adapter.resolveSessionCwd(exec)
+        : undefined
       const result = await runParallelTasks(manager.shell, args.tasks, {
         concurrency: args.concurrency,
         defaultTimeoutMs: 120_000,
+        ...(sessionCwd ? { defaultCwd: sessionCwd, extraAllowedRoots: [sessionCwd] } : {}),
       })
       const serialized = JSON.stringify(result)
       const spill = await spillIfNeeded(serialized, {

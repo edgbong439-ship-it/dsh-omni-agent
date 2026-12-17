@@ -6,6 +6,7 @@ import {
   EgoBrowserError,
   EgoBrowserManager,
   applyEgoBrowser,
+  findEgoExecutable,
 } from '../src/plugins/core-ego-browser.js'
 import { ToolArgumentError } from '../src/shared/tool.js'
 import { cleanupDir, createMockContext, makeTempDir } from './helpers.js'
@@ -205,6 +206,20 @@ console.error("ERR:警示信息");
     expect(runRes.stdout).toContain('TOOL_OK')
     await ctx.dispose()
     expect(runtime.egoBrowserManager.isDisposed).toBe(true)
+  })
+
+  it('probes installed ego-browser executable via explicit path, env, and PATH', async () => {
+    const dir = await makeWorkspace()
+    const binDir = path.join(dir, 'bin')
+    await fs.mkdir(binDir, { recursive: true })
+    const binName = process.platform === 'win32' ? 'ego-browser.exe' : 'ego-browser'
+    const fakeBin = path.join(binDir, binName)
+    await fs.writeFile(fakeBin, 'stub', { mode: 0o755 })
+
+    expect(findEgoExecutable(fakeBin, {})).toBe(path.resolve(fakeBin))
+    expect(findEgoExecutable(path.join(dir, 'missing-ego.exe'), {})).toBeUndefined()
+    expect(findEgoExecutable(undefined, { OMNI_EGO_EXECUTABLE: fakeBin })).toBe(path.resolve(fakeBin))
+    expect(findEgoExecutable(undefined, { PATH: binDir, PATHEXT: '.EXE;.CMD' })).toBe(path.resolve(fakeBin))
   })
 })
 

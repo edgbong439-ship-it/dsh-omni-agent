@@ -60,7 +60,7 @@ describe('meta plugin via mock context (sanity)', () => {
     const ctx = createMockContext()
     const cleanup = await omniAgent.apply(ctx as any, { workspaceRoot: dir })
     const runtime = ctx.get('omniAgent') as any
-    expect(ctx.tools.registered.size).toBe(20)
+    expect(ctx.tools.registered.size).toBe(omniAgent.findEgoExecutable() ? 20 : 23)
     expect(typeof cleanup).toBe('function')
     expect(runtime.isDisposed).toBe(false)
     await cleanup()
@@ -98,7 +98,7 @@ describe.runIf(realDshAvailable)('DSH real Cordis + real ToolsService load smoke
     const fiber = root.plugin(omniAgent, {
       workspaceRoot: dir,
       dataDir: path.join(dir, 'omni-data'),
-      features: { browser: false },
+      features: { browser: false, egoBrowser: true },
       shell: { defaultWaitMs: 5000 },
     })
     await fiber

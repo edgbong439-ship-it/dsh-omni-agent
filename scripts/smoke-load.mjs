@@ -72,7 +72,7 @@ try {
   const fiber = root.plugin(plugin, {
     workspaceRoot: tmp,
     dataDir: path.join(tmp, 'omni-data'),
-    features: { browser: false },
+    features: { browser: false, egoBrowser: true },
   })
   await fiber
 

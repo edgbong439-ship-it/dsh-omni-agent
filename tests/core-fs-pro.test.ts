@@ -10,7 +10,9 @@ import {
   readMediaInfo,
   type FsProToolDeps,
 } from '../src/plugins/core-fs-pro.js'
-import { cleanupDir, makeTempDir } from './helpers.js'
+import { DshAdapter } from '../src/shared/dsh-adapter.js'
+import { EventBus } from '../src/shared/event-bus.js'
+import { cleanupDir, createMockContext, makeTempDir } from './helpers.js'
 
 const cleanups: Array<() => Promise<void>> = []
 afterEach(async () => {
@@ -467,5 +469,33 @@ describe('fs-pro tools', () => {
     expect(fs.existsSync(path.join(workspace, 'a.txt'))).toBe(false)
     await tool.execute({ edits: [{ path: 'a.txt', createContent: 'hello' }] }, {})
     expect(await read('a.txt')).toBe('hello')
+  })
+
+  it('follows dynamic resolveRoots for active DSH session directories while blocking escapes', async () => {
+    const { workspace: baseRoot } = await setup()
+    const sessionDir = await makeTempDir('omni-fs-session-')
+    cleanups.push(() => cleanupDir(sessionDir))
+    const ctx = createMockContext()
+    const sessionObj = { id: 'sess-fs' }
+    ctx.provide('workingDirectory', { get: () => sessionDir })
+    const adapter = new DshAdapter(ctx, new EventBus())
+    const deps: FsProToolDeps = {
+      ...depsFrom(baseRoot),
+      resolveRoots: (exec) => adapter.resolveToolRoots(exec, baseRoot, [baseRoot]),
+    }
+    const [editTool, outlineTool] = createFsProTools(deps)
+    await editTool.execute(
+      { edits: [{ path: 'mod.ts', createContent: 'export function fromSession() { return 1 }\n' }] },
+      { agent: { session: sessionObj } },
+    )
+    const outlined = await outlineTool.execute(
+      { paths: ['mod.ts'] },
+      { agent: { session: sessionObj } },
+    ) as any
+    expect(outlined.files[0].symbols.some((s: any) => s.name === 'fromSession')).toBe(true)
+    await expect(editTool.execute(
+      { edits: [{ path: '../escaped.txt', createContent: 'nope' }] },
+      { agent: { session: sessionObj } },
+    )).rejects.toThrow()
   })
 })

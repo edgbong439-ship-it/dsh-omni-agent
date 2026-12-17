@@ -444,4 +444,29 @@ describe('shell tool definitions', () => {
     const mocks = createMockTools()
     expect(mocks.register).toBeTypeOf('function')
   })
+
+  it('uses DSH workingDirectory service session cwd when running commands outside base workspaceRoot', async () => {
+    const { workspace } = await setup()
+    const sessionDir = await makeTempDir('omni-shell-session-')
+    cleanups.push(() => cleanupDir(sessionDir))
+    const ctx = createMockContext()
+    const sessionObj = { id: 'sess-cwd' }
+    ctx.provide('workingDirectory', { get: (s: any) => s === sessionObj ? sessionDir : undefined })
+    const adapter = new DshAdapter(ctx, new EventBus())
+    const mgr = new CommandManager({
+      workspaceRoot: workspace,
+      allowedRoots: [workspace],
+      dataDir: path.join(path.dirname(workspace), 'data-session-cwd'),
+      guardEnabled: false,
+      runtime: { config: {} as any, bus: new EventBus(), adapter },
+    })
+    cleanups.push(() => mgr.dispose())
+    const runTool = createShellTools(mgr)[0]
+    const res = await runTool.execute(
+      { command: 'node -e "console.log(process.cwd())"' },
+      { agent: { session: sessionObj } },
+    ) as any
+    expect(res.status).toBe('exited')
+    expect(fs.realpathSync.native(res.output.trim())).toBe(fs.realpathSync.native(sessionDir))
+  })
 })

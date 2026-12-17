@@ -1,5 +1,6 @@
+import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { ContextLike } from './tool.js'
+import type { ContextLike, ToolExecutionLike } from './tool.js'
 import { EventBus, type OmniEvent } from './event-bus.js'
 
 /** How an event reached (or tried to reach) the target DSH Session. */
@@ -10,6 +11,7 @@ export interface DshCapabilities {
   approval: boolean
   sessions: boolean
   agents: boolean
+  workingDirectory: boolean
   eventEmit: boolean
   /** True when a live `agents` service with `.get()` is available for native wakeups. */
   nativeWake: boolean
@@ -250,6 +252,7 @@ export class DshAdapter {
     const approval = Boolean(this.service('approval') ?? this.service('userApproval'))
     const sessionsSvc = this.service('sessions')
     const agentsSvc = this.service('agents')
+    const workingDirectory = Boolean(this.service('workingDirectory'))
     const sessions = Boolean(sessionsSvc)
     const agents = Boolean(agentsSvc)
     const nativeWake = Boolean(agentsSvc && typeof agentsSvc.get === 'function')
@@ -264,10 +267,56 @@ export class DshAdapter {
       approval,
       sessions,
       agents,
+      workingDirectory,
       eventEmit,
       nativeWake,
       wakeMode,
     }
+  }
+
+  /**
+   * Resolve the active DSH Session's working directory (when running inside
+   * DSH's `workingDirectory` service or carrying session/exec cwd metadata).
+   * Returns an absolute normalized path, or undefined when unavailable.
+   */
+  resolveSessionCwd(exec?: ToolExecutionLike): string | undefined {
+    const session = exec?.agent?.session as Record<string, any> | undefined
+    const wdSvc = this.service('workingDirectory')
+    const candidates: unknown[] = []
+    if (wdSvc && typeof wdSvc.get === 'function' && session) {
+      try {
+        candidates.push(wdSvc.get(session))
+      } catch {
+        // Ignore host workingDirectory read errors and fall back to static hints.
+      }
+    }
+    candidates.push(session?.header?.cwd, exec?.cwd)
+    for (const candidate of candidates) {
+      if (typeof candidate === 'string' && candidate.trim() !== '' && path.isAbsolute(candidate.trim())) {
+        return path.resolve(candidate.trim())
+      }
+    }
+    return undefined
+  }
+
+  /**
+   * Merge an active Session working directory into the effective workspace root
+   * and allowed roots for file/shell tools, preserving existing configured roots.
+   */
+  resolveToolRoots(
+    exec?: ToolExecutionLike,
+    baseWorkspaceRoot = process.cwd(),
+    baseAllowedRoots: readonly string[] = [baseWorkspaceRoot],
+  ): { workspaceRoot: string; allowedRoots: string[] } {
+    const resolvedBase = path.resolve(baseWorkspaceRoot)
+    const roots = new Set<string>(baseAllowedRoots.map((root) => path.resolve(root)))
+    if (roots.size === 0) roots.add(resolvedBase)
+    const sessionCwd = this.resolveSessionCwd(exec)
+    if (sessionCwd) {
+      roots.add(sessionCwd)
+      return { workspaceRoot: sessionCwd, allowedRoots: [...roots] }
+    }
+    return { workspaceRoot: resolvedBase, allowedRoots: [...roots] }
   }
 
   /** Aggregate wake counters for observability. */

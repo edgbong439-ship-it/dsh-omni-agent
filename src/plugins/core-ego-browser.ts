@@ -1,4 +1,6 @@
+import fs from 'node:fs'
 import fsp from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -68,6 +70,70 @@ const MIN_TIMEOUT_MS = 1_000
 const MAX_TIMEOUT_MS = 300_000
 const SKILL_GUIDE_MAX_BYTES = 40_960
 const SKILL_GUIDE_MAX_LINES = 1_200
+
+function isExecutableFile(candidate: string): boolean {
+  try {
+    const stat = fs.statSync(candidate)
+    if (!stat.isFile()) return false
+    if (process.platform !== 'win32') {
+      fs.accessSync(candidate, fs.constants.X_OK)
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+function searchOnPath(command: string, env: NodeJS.ProcessEnv): string | undefined {
+  const pathEnv = env.PATH ?? env.Path ?? ''
+  if (!pathEnv) return undefined
+  const dirs = pathEnv.split(path.delimiter).filter(Boolean)
+  const isWin = process.platform === 'win32'
+  const hasExt = path.extname(command) !== ''
+  const exts = isWin && !hasExt
+    ? [...new Set((env.PATHEXT ?? '.exe;.cmd;.bat;.com').split(';').filter(Boolean).map((ext) => ext.toLowerCase()))]
+    : ['']
+  for (const dir of dirs) {
+    for (const ext of exts) {
+      const candidate = path.join(dir, `${command}${ext}`)
+      if (isExecutableFile(candidate)) return path.resolve(candidate)
+    }
+  }
+  return undefined
+}
+
+/**
+ * Pure filesystem probe for an installed `ego-browser` CLI executable.
+ * Checks configured/OMNI_EGO_EXECUTABLE, PATH, and standard user install paths
+ * without spawning a subprocess.
+ */
+export function findEgoExecutable(
+  configured?: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+  const raw = configured?.trim() || env.OMNI_EGO_EXECUTABLE?.trim()
+  if (raw) {
+    if (raw.includes('/') || raw.includes('\\') || path.isAbsolute(raw)) {
+      const resolved = path.resolve(raw)
+      return isExecutableFile(resolved) ? resolved : undefined
+    }
+    return searchOnPath(raw, env)
+  }
+
+  const onPath = searchOnPath('ego-browser', env)
+  if (onPath) return onPath
+
+  const binName = process.platform === 'win32' ? 'ego-browser.exe' : 'ego-browser'
+  const home = os.homedir()
+  const fallbacks = [
+    path.join(home, '.local', 'share', 'ego', 'active_version_dir', binName),
+    path.join(home, '.local', 'bin', binName),
+  ]
+  for (const candidate of fallbacks) {
+    if (isExecutableFile(candidate)) return path.resolve(candidate)
+  }
+  return undefined
+}
 
 function sanitizeGoalName(goalName?: string): string {
   const cleaned = String(goalName ?? '')

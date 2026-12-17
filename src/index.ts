@@ -23,7 +23,7 @@ import { applyGuardrails } from './plugins/guardrails.js'
 import { applyShell, createShellManager, type CommandManager } from './plugins/core-shell.js'
 import { applyFsPro } from './plugins/core-fs-pro.js'
 import { applyBrowser, type BrowserManager } from './plugins/core-browser.js'
-import { applyEgoBrowser, type EgoBrowserManager } from './plugins/core-ego-browser.js'
+import { applyEgoBrowser, findEgoExecutable, type EgoBrowserManager } from './plugins/core-ego-browser.js'
 import { applyScheduler, type ScheduleManager } from './plugins/core-scheduler.js'
 import { applySkills, type MemoryStore, type SkillsManager } from './plugins/core-skills.js'
 import { applyOrchestrator, type OrchestratorManager } from './plugins/core-orchestrator.js'
@@ -147,10 +147,14 @@ function resolveBrowserConfig(input: BrowserFeatureConfig | undefined): BrowserC
   return resolved
 }
 
-function resolveEgoBrowserConfig(input: EgoBrowserFeatureConfig | undefined, workspaceRoot: string): EgoBrowserConfigResolved {
+function resolveEgoBrowserConfig(
+  input: EgoBrowserFeatureConfig | undefined,
+  workspaceRoot: string,
+  env: NodeJS.ProcessEnv = process.env,
+): EgoBrowserConfigResolved {
   const maxTimeoutMs = positiveInt(input?.maxTimeoutMs, 300_000, 1_000)
   const defaultTimeoutMs = Math.min(maxTimeoutMs, positiveInt(input?.defaultTimeoutMs, 60_000, 1_000))
-  const envExec = process.env.OMNI_EGO_EXECUTABLE?.trim()
+  const envExec = env.OMNI_EGO_EXECUTABLE?.trim()
   const executable = typeof input?.executable === 'string' && input.executable.trim() !== ''
     ? input.executable.trim()
     : (envExec || 'ego-browser')
@@ -173,11 +177,15 @@ function resolveSkillsConfig(input: SkillsFeatureConfig | undefined): SkillsConf
   return dirs.length > 0 ? { dirs } : {}
 }
 
-/** Normalize user configuration, filling documented defaults. */
-export function resolveConfig(input: Config = {}, options: { cwd?: string } = {}): ResolvedOmniConfig {
+/** Normalize user configuration, filling documented defaults and auto-detecting browser backend. */
+export function resolveConfig(
+  input: Config = {},
+  options: { cwd?: string; egoAvailable?: boolean; env?: NodeJS.ProcessEnv } = {},
+): ResolvedOmniConfig {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw new OmniConfigError('omni-agent config must be an object')
   }
+  const env = options.env ?? process.env
   const baseCwd = path.resolve(options.cwd ?? process.cwd())
   const workspaceRootInput = typeof input.workspaceRoot === 'string' && input.workspaceRoot.trim() !== ''
     ? input.workspaceRoot
@@ -187,17 +195,29 @@ export function resolveConfig(input: Config = {}, options: { cwd?: string } = {}
     ? input.dataDir
     : '.dsh-omni'
   const dataDir = path.resolve(workspaceRoot, dataDirInput)
-  const allowedRoots = Array.isArray(input.allowedRoots) && input.allowedRoots.length > 0
+  const configuredRoots = Array.isArray(input.allowedRoots) && input.allowedRoots.length > 0
     ? input.allowedRoots
       .filter((root): root is string => typeof root === 'string' && root.trim() !== '')
       .map((root) => path.resolve(workspaceRoot, root))
     : [workspaceRoot]
+  const envAllowedRoots = (env.OMNI_ALLOWED_ROOTS ?? '')
+    .split(path.delimiter)
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((root) => path.resolve(workspaceRoot, root))
+  const allowedRoots = [...new Set([...(configuredRoots.length > 0 ? configuredRoots : [workspaceRoot]), ...envAllowedRoots])]
+
   const featuresInput = input.features && typeof input.features === 'object' ? input.features : {}
+  const egoAvailable = options.egoAvailable ?? Boolean(findEgoExecutable(input.egoBrowser?.executable, env))
+  const hasExplicitBrowser = featuresInput.browser !== undefined || featuresInput.egoBrowser !== undefined
+  const autoBrowser = hasExplicitBrowser ? boolOr(featuresInput.browser, false) : !egoAvailable
+  const autoEgoBrowser = hasExplicitBrowser ? boolOr(featuresInput.egoBrowser, false) : egoAvailable
+
   const features: OmniFeatureFlags = {
     shell: boolOr(featuresInput.shell, DEFAULT_FEATURES.shell),
     fsPro: boolOr(featuresInput.fsPro, DEFAULT_FEATURES.fsPro),
-    browser: boolOr(featuresInput.browser, DEFAULT_FEATURES.browser),
-    egoBrowser: boolOr(featuresInput.egoBrowser, DEFAULT_FEATURES.egoBrowser),
+    browser: autoBrowser,
+    egoBrowser: autoEgoBrowser,
     scheduler: boolOr(featuresInput.scheduler, DEFAULT_FEATURES.scheduler),
     skills: boolOr(featuresInput.skills, DEFAULT_FEATURES.skills),
     guardrails: boolOr(featuresInput.guardrails, DEFAULT_FEATURES.guardrails),
@@ -206,13 +226,13 @@ export function resolveConfig(input: Config = {}, options: { cwd?: string } = {}
   return {
     workspaceRoot,
     dataDir,
-    allowedRoots: allowedRoots.length > 0 ? allowedRoots : [workspaceRoot],
+    allowedRoots,
     maxToolOutputBytes: positiveInt(input.maxToolOutputBytes, 8_192),
     maxToolOutputLines: positiveInt(input.maxToolOutputLines, 200),
     features,
     shell: resolveShellConfig(input.shell),
     browser: resolveBrowserConfig(input.browser),
-    egoBrowser: resolveEgoBrowserConfig(input.egoBrowser, workspaceRoot),
+    egoBrowser: resolveEgoBrowserConfig(input.egoBrowser, workspaceRoot, env),
     skills: resolveSkillsConfig(input.skills),
   }
 }
@@ -467,6 +487,7 @@ export {
   createEgoBrowserManager,
   createEgoBrowserTools,
   applyEgoBrowser,
+  findEgoExecutable,
   type EgoBrowserManagerOptions,
   type EgoSkillResult,
   type EgoRunInput,

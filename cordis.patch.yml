@@ -1,13 +1,10 @@
 # DSH bundle patch for dsh-omni-agent.
-# Installing the package as a bundle inserts one Cordis row; configure it with
-# the `config` keys documented in README.md (all keys are optional).
-# Desktop tip: if DSH starts in its app directory, set `allowedRoots` (e.g. ['/path/to/your/workspace']).
+# Installing the package as a bundle inserts one Cordis row; all keys are optional.
+# Browser backend is auto-detected at startup: ego-browser if installed, otherwise Playwright.
+# Session working directories from DSH's workingDirectory service are allowed automatically.
 
 - insert:
     - id: omni-agent
       name: dsh-omni-agent
       config:
         workspaceRoot: !!js process.cwd()
-        features:
-          browser: false
-          egoBrowser: true

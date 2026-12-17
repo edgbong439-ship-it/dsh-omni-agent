@@ -4,7 +4,9 @@
 
 - 一个 Cordis 插件包：`src/index.ts` → 构建产物 `lib/index.js`
 - 一条配置行：`cordis.patch.yml` 内的 `omni-agent`
-- 默认启用 `ego-browser`（共注册 **20 个工具**；按 `features` 可裁剪，或切换 `features.browser: true` 启用内置 Playwright 驱动共 25 个工具）
+- 默认**零配置自动适配浏览器**：启动时自动探测本机 `ego-browser`（已安装则自动启用 `ego_skill` / `ego_run` 共 **20 个工具**；未安装则自动回退到内置 Playwright 驱动共 **23 个工具**），也可按 `features` 手动指定
+- 自动跟随 DSH 会话工作目录（`workingDirectory` 服务），桌面端跨项目切换无需手动改 `allowedRoots`
+- 仓库自带预编译 `lib/`，支持 GitHub 直接零编译秒装
 - 零 DSH 私有运行时依赖：工具以标准 ToolDefinition 注册，已通过真实 Cordis + DSH `ToolsService` + `NativeToolRegistry` 加载冒烟
 
 > **提示**：安装到新 profile 时建议先用独立测试 profile 验证，确认权限与工作区根目录后再切到日常主会话。
@@ -15,7 +17,7 @@
 
 ### 方式 A：直接从 GitHub 安装（推荐）
 
-在安装有 DSH 的环境中执行（将 `<profile>` 换成目标 profile 名）：
+仓库已预打包 `lib/` 构建产物，**无需本机编译环境**（即使包管理器带 `--omit=dev` 也能直接安装）：
 
 ```powershell
 dsh plugin --profile <profile> add github:edgbong439-ship-it/dsh-omni-agent
@@ -55,13 +57,13 @@ dsh plugin --profile <profile> add <path-to-dsh-omni-agent>
 | --- | --- | --- |
 | `workspaceRoot` | `process.cwd()` | 项目根目录；相对 `dataDir`/`allowedRoots` 的基准 |
 | `dataDir` | `<workspaceRoot>/.dsh-omni` | 插件数据目录（调度持久化、ego 脚本、浏览器沙箱、输出溢出文件） |
-| `allowedRoots` | `[workspaceRoot]` | 读写工具的路径围栏；**桌面端建议显式加入工作目录如 `["/path/to/your/workspace"]`** |
+| `allowedRoots` | `[workspaceRoot]` | 读写工具的额外允许根目录；插件已自动跟随 DSH 当前会话工作目录，一般无需手填（亦支持环境变量 `OMNI_ALLOWED_ROOTS`） |
 | `maxToolOutputBytes` | `8192` | 单个工具输出超过该字节数时溢出到文件并返回首尾摘要 |
 | `maxToolOutputLines` | `200` | 单个工具输出超过该行数时同样溢出 |
 | `features.shell` | `true` | `run_silent_command` / `manage_task` |
 | `features.fsPro` | `true` | `apply_edits` / `quick_outline` / `read_media_info` |
-| `features.browser` | `false` | 内置 Playwright 驱动：`browser_open/snapshot/act/screenshot/close` |
-| `features.egoBrowser` | `true` | 本机 `ego-browser` 驱动（保留登录态与 TaskSpace）：`ego_skill` / `ego_run`；未安装 `ego-browser` 时建议设为 `false` 并开启 `features.browser: true` |
+| `features.browser` | 自动探测 | 内置 Playwright 驱动：`browser_open/snapshot/act/screenshot/close`（未指定时，未检测到 `ego-browser` 自动开启） |
+| `features.egoBrowser` | 自动探测 | 本机 `ego-browser` 驱动（保留登录态与 TaskSpace）：`ego_skill` / `ego_run`（检测到 `ego-browser` 时自动开启） |
 | `features.scheduler` | `true` | `schedule_task` / `list_schedules` / `cancel_schedule` |
 | `features.skills` | `true` | `skill_list` / `skill_read` / `search_web` / `memory_log` / `memory_query` |
 | `features.guardrails` | `true` | 命令三级分类 + 内置命令护栏 + 静默执行校验 |
@@ -90,6 +92,7 @@ dsh plugin --profile <profile> add <path-to-dsh-omni-agent>
 | 变量 | 用途 |
 | --- | --- |
 | `TAVILY_API_KEY` / `SERPER_API_KEY` / `BRAVE_API_KEY` | `search_web` 优先使用的搜索后端（按此顺序） |
+| `OMNI_ALLOWED_ROOTS` | 追加允许访问的根目录列表（Windows 用 `;`、macOS/Linux 用 `:` 分隔） |
 | `OMNI_EGO_EXECUTABLE` | 指定 `ego-browser` 可执行文件 |
 | `OMNI_BROWSER_EXECUTABLE` | 指定内置 Playwright 驱动的 Chrome/Edge 可执行文件 |
 | `DSH_INSTALL_ROOT` | 仅冒烟测试/脚本使用：已安装 DSH 的 `resources/app/dsh` 路径 |
@@ -175,7 +178,7 @@ npm run verify      # typecheck + test + build + smoke
 
 ## 已知边界
 
-- 浏览器默认优先走 `ego-browser`（需本机安装 `ego-browser` CLI）；未安装时可在配置中设 `features.egoBrowser: false`、`features.browser: true` 回退到内置 Playwright 驱动（复用本机 Chrome/Edge）。
+- **浏览器自动探测**：启动时自动检测 `ego-browser`；存在则启用 `ego-browser`（`ego_skill` / `ego_run`），不存在则自动回退到内置 Playwright 驱动（复用本机 Chrome/Edge）。如同时显式设置 `features.browser` / `features.egoBrowser`，则严格以配置为准。
 - 内置 Playwright 驱动复用本机已安装的 Chromium 内核浏览器（Chrome/Edge），包本身不捆绑下载浏览器二进制。
 - 轻量大纲为内置词法扫描器（对注释/字符串中的花括号做跳过处理），不依赖 `web-tree-sitter`；满足常见源码文件快速符号定位，不替代完整 AST/LSP。
 - `run_silent_command` 中的“审批”是返回结构化 `NEED_APPROVAL` 而不是自行放行；自动审批交由 DSH 权限系统/上层调用方决定。

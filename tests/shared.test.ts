@@ -427,4 +427,27 @@ describe('DSH adapter native wake (agent.followup + sessions.flush)', () => {
     expect(adapter.getStats().flushFailures).toBe(3)
     expect(adapter.getStats().nativeFollowups).toBe(4)
   })
+
+  it('resolves session working directory from DSH workingDirectory service and merges allowed roots', () => {
+    const ctx = createMockContext()
+    const baseRoot = path.resolve('/tmp/base-app')
+    const sessionDir = path.resolve('/tmp/session-project')
+    const sessionObj = { id: 'sess-wd', header: { cwd: path.resolve('/tmp/header-cwd') } }
+    ctx.provide('workingDirectory', {
+      get: (session: any) => session === sessionObj ? sessionDir : undefined,
+    })
+    const adapter = new DshAdapter(ctx, new EventBus())
+    expect(adapter.detect().workingDirectory).toBe(true)
+    expect(adapter.resolveSessionCwd({ agent: { session: sessionObj } })).toBe(sessionDir)
+    expect(adapter.resolveToolRoots({ agent: { session: sessionObj } }, baseRoot, [baseRoot])).toEqual({
+      workspaceRoot: sessionDir,
+      allowedRoots: [baseRoot, sessionDir],
+    })
+    // Falls back cleanly when no session dir is present.
+    expect(adapter.resolveSessionCwd({})).toBeUndefined()
+    expect(adapter.resolveToolRoots({}, baseRoot, [baseRoot])).toEqual({
+      workspaceRoot: baseRoot,
+      allowedRoots: [baseRoot],
+    })
+  })
 })
