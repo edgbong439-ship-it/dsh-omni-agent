@@ -1,0 +1,9 @@
+node_modules/
+lib/
+coverage/
+.dsh-omni/
+.dsh-worktrees/
+.agent-mem/
+*.log
+*.tsbuildinfo
+.DS_Store

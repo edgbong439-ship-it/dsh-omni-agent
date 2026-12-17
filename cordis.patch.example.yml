@@ -1,0 +1,57 @@
+# Example: merge this row into your DSH profile cordis.patch.yml if you prefer
+# managing the plugin row manually instead of installing the bundle.
+#
+# The config block replaces (does not merge with) the plugin's defaults, so
+# `resolveConfig()` fills in every omitted key. Paths are resolved relative to
+# `workspaceRoot` (which itself resolves relative to the process cwd).
+
+- insert:
+    - id: omni-agent
+      name: dsh-omni-agent
+      config:
+        workspaceRoot: !!js process.cwd()
+        # Default: <workspaceRoot>/.dsh-omni
+        dataDir: .dsh-omni
+        # Optional extra roots allowed for read/write tools.
+        # Desktop tip: add your main project root (e.g. '/path/to/your/workspace') so desktop sessions can access it.
+        # allowedRoots:
+        #   - !!js process.cwd()
+        #   - '/path/to/your/workspace'
+        maxToolOutputBytes: 8192
+        maxToolOutputLines: 200
+        features:
+          shell: true
+          fsPro: true
+          browser: false
+          egoBrowser: true
+          scheduler: true
+          skills: true
+          guardrails: true
+          orchestrator: true
+        shell:
+          defaultWaitMs: 8000
+          minWaitMs: 500
+          maxWaitMs: 30000
+          maxRingBufferLines: 2000
+          persistDroppedOutput: false
+          # Optional extra safe command regexes (never bypass blocked rules):
+          # extraSafePatterns:
+          #   - '^python\\b'
+          #   - '^mvn\\b'
+          env: {}
+        egoBrowser:
+          executable: ego-browser
+          defaultTimeoutMs: 60000
+          maxTimeoutMs: 300000
+          # scriptsDir: .dsh-omni/ego-scripts
+        browser:
+          headless: true
+          idleTimeoutMs: 600000
+          maxPages: 5
+          # executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+          # userDataDir: '/path/to/omni-browser-profile'
+        # skills:
+        #   dirs:
+        #     - '/path/to/extra/skills'
+        #     - !!js process.cwd() + '/.dsh/skills'
+# Set `browser: true` and `egoBrowser: false` if you prefer the built-in Playwright driver.
